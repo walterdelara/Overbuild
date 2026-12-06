@@ -1,9 +1,0 @@
-# V6 cloud setup (optional)
-The viewer and IndexedDB local library work without a Supabase account. Cloud features require a configured project and network access. For a public deployment, arrange appropriate permission, account terms, moderation, privacy and upload abuse controls before opening registration to strangers.
-1. Create a new project at https://supabase.com/dashboard (if eligible under its terms; otherwise have an authorized adult or project administrator set it up).
-2. In SQL Editor, run the entire `supabase/schema.sql` once in the new project. This creates a private bucket and row-level security policies.
-3. Copy `.env.example` to `.env.local`. Fill VITE_SUPABASE_URL with the project URL and VITE_SUPABASE_PUBLISHABLE_KEY with the publishable (or legacy anon) key. NEVER use a secret/service_role key in a Vite variable.
-4. In Authentication URL configuration, set Site URL to your actual website URL and allow the local development URL for testing. Keep email confirmation enabled. Restart Vite after editing env.
-5. Open Library & account, register/sign in, import a schematic, enter a title, save. Builds are private by default; publishing makes the file downloadable to anyone. Share links are useful to others only on a deployed URL, not localhost.
-6. Test with two accounts and a signed-out window: private files must not be accessible to another user, public files should be readable, and only the owner should be able to change or delete files. Do not deploy until these tests pass. See https://supabase.com/docs/guides/storage/security/access-control.
-Favorites are local to the browser; listing shows up to 100 records. Local saves are IndexedDB copies and are not cloud backups. Cloud file/metadata operations are not atomic; failed cleanup can leave orphaned objects. No thumbnails, public profiles, moderation, rate limiting or admin console yet. No live cloud integration test has been performed.
