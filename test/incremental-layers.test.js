@@ -1,0 +1,13 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {indexLarge,overview,exactSurface} from '../src/large.js';
+import {surfaceRowKey,RowRunCache,shouldCommitSlider} from '../src/predictive-layers.js';
+import {readFileSync} from 'node:fs';
+const fixture=()=>indexLarge({size:[8,8,8],palette:[{Name:'minecraft:stone'},{Name:'minecraft:glass'},{Name:'minecraft:oak_stairs'}],blocks:Array.from({length:512},(_,i)=>({pos:[i%8,Math.floor(i/64),Math.floor(i/8)%8],state:i%17===0?1:i%31===0?2:0}))});
+const options={mode:'below',layer:5,budget:10,surfaceBudget:1000,modelOcclusion:true};
+test('unchanged interior surface rows have stable keys and boundary rows do not',()=>{assert.equal(surfaceRowKey(2,3,0,5),surfaceRowKey(2,3,0,6));assert.notEqual(surfaceRowKey(5,3,0,5),surfaceRowKey(5,3,0,6));assert.notEqual(surfaceRowKey(-2,0,-2,3),surfaceRowKey(-2,0,-3,3));});
+test('incremental row reuse is exact across cumulative and single-layer views',()=>{const idx=fixture(),ref=fixture();idx.regions[0].surfaceRowCache=new RowRunCache(10000,1000);for(const [mode,layer] of [['below',5],['below',6],['below',3],['all',0],['single',3],['below',5]])assert.deepEqual(overview(idx,{...options,mode,layer}),overview(ref,{...options,mode,layer}));assert(idx.regions[0].surfaceRowCache.hits>0);});
+test('surface row cache does not cross filter or occlusion policies',()=>{const idx=fixture(),ref=fixture();idx.regions[0].surfaceRowCache=new RowRunCache(10000,1000);for(const variant of [{},{filter:'hide',material:'stone'},{filter:'isolate',material:'glass'},{modelOcclusion:false},{}])assert.deepEqual(exactSurface(idx,{...options,...variant}),exactSurface(ref,{...options,...variant}));});
+test('cached rows respect smaller surface budget and bounded capacity',()=>{const idx=fixture();idx.regions[0].surfaceRowCache=new RowRunCache(10000,1000);assert(exactSurface(idx,options).length>20);assert.equal(exactSurface(idx,{...options,surfaceBudget:20}),null);idx.regions[0].surfaceRowCache=new RowRunCache(20,4);assert.deepEqual(exactSurface(idx,options),exactSurface(fixture(),options));assert(idx.regions[0].surfaceRowCache.runs<=20);assert(idx.regions[0].surfaceRowCache.map.size<=4);});
+test('dragging defers final submission until release',()=>{assert.equal(shouldCommitSlider(true),false);assert.equal(shouldCommitSlider(false),true);});
+test('large refinement uses one shared transition start for navigation delays',()=>{const src=readFileSync(new URL('../src/main.js',import.meta.url),'utf8');const paint=src.slice(src.indexOf('async function paintLarge()'));assert.equal((paint.match(/waitForNavigation\(valid,largeChunkCache.size>0,started\)/g)||[]).length,3);assert(!paint.includes('waitForNavigation(valid,largeChunkCache.size>0)'));});

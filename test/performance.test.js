@@ -1,0 +1,6 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';import {indexLayers,layerKind,chunkKey,splitChunks,effectiveLayerMode} from '../src/performance.js';
+test('layer index sorted and preserves blocks',()=>{const a={y:3},b={y:-2},c={y:3};assert.deepEqual([...indexLayers([a,b,c])],[[-2,[b]],[3,[a,c]]]);});
+test('layer visibility modes',()=>{assert.equal(layerKind(9,2,'all'),'solid');assert.equal(layerKind(1,2,'single'),null);assert.equal(layerKind(2,2,'single'),'solid');assert.equal(layerKind(1,2,'below'),'solid');assert.equal(layerKind(3,2,'below'),null);assert.equal(layerKind(1,2,'ghost'),'ghost');assert.equal(layerKind(2,2,'ghost'),'solid');});
+test('chunk boundaries including negative coordinates',()=>{assert.equal(chunkKey({x:-1,z:32}),'-1,1');assert.equal(chunkKey({x:31,z:0}),'0,0');assert.equal(splitChunks([{x:0,z:0},{x:31,z:0},{x:32,z:0}]).size,2);});
+
+test("maximum cumulative height uses whole-structure batching without changing visible blocks",()=>{for(const max of [-5,0,255]){assert.equal(effectiveLayerMode("below",max,max),"all");for(let y=max-10;y<=max;y++)assert.equal(layerKind(y,max,"below"),layerKind(y,max,effectiveLayerMode("below",max,max)));assert.equal(effectiveLayerMode("below",max-1,max),"below");assert.equal(effectiveLayerMode("ghost",max,max),"ghost");assert.equal(effectiveLayerMode("single",max,max),"single");}});

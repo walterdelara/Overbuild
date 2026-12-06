@@ -1,0 +1,11 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createLayerStream} from '../src/layer-stream.js';
+import {indexLayers} from '../src/performance.js';
+import {faceMask,occupancy} from '../src/meshing.js';
+const blocks=Array.from({length:100},(_,i)=>({x:0,y:i-40,z:0,name:i%7===0?'minecraft:glass':'minecraft:stone'}));
+const make=()=>createLayerStream(indexLayers(blocks),'','off',true);
+test('whole and cumulative views share unchanged bands across negative coordinates',()=>{const s=make(),a=s.plan(59,'all'),b=s.plan(45,'below'),c=s.plan(44,'below');assert.equal(a.count,100);assert.equal(b.count,86);assert.equal(c.count,85);const shared=[...b.wanted.keys()].filter(k=>c.wanted.has(k));assert.ok(shared.length>=2);for(const k of shared)assert.equal(b.wanted.get(k).items,c.wanted.get(k).items);assert.ok([...b.wanted.keys()].some(k=>a.wanted.has(k)));assert.deepEqual([...s.plan(59,'below').wanted.keys()],[...a.wanted.keys()]);});
+test('cut and single layer never occlude with hidden cells',()=>{const s=make();for(const y of [-33,-1,0,31,32,58])for(const mode of ['below','single']){const plan=s.plan(y,mode),visible=blocks.filter(b=>mode==='below'?b.y<=y:b.y===y),neighbors=s.neighbors(mode==='single'?y:-Infinity,y);assert.deepEqual([...plan.wanted.values()].flatMap(v=>v.items),visible);const expected=occupancy(visible);for(const b of visible)assert.equal(faceMask(b,neighbors),faceMask(b,expected));}});
+test('material filters and empty layers preserve correct occupancy',()=>{const s=createLayerStream(indexLayers(blocks),'glass','isolate',true);const p=s.plan(59,'all');assert.equal(p.count,blocks.filter(b=>b.name.endsWith('glass')).length);assert.equal(s.neighbors(-Infinity,59).has('0,0,0'),false);assert.equal(s.plan(200,'single').count,0);});
+test('cache keys change at cut boundary but keep lower bands intact',()=>{const s=make(),a=s.plan(31,'below'),b=s.plan(32,'below');assert.ok(a.wanted.has('band:0:31:cut'));assert.ok(b.wanted.has('band:0:31:open'));assert.ok(a.wanted.has('band:-1:-1:open')&&b.wanted.has('band:-1:-1:open'));});

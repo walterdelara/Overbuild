@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import {MaterialBatcher,batchable,texturePixels,appendFaceAttributes} from '../src/material-batch.js';
+const renderer={getContext:()=>({MAX_ARRAY_TEXTURE_LAYERS:1,getParameter:()=>64}),capabilities:{getMaxAnisotropy:()=>4}};
+function tex(value,size=16){const t=new THREE.DataTexture(new Uint8Array(size*size*4).fill(value),size,size);t.colorSpace=THREE.SRGBColorSpace;return t;}
+const mat=(map,color=0xffffff)=>new THREE.MeshLambertMaterial({map,color,alphaTest:.1});
+test('different textures share a page with independent layers and tint',()=>{const b=new MaterialBatcher(renderer),a=b.register(mat(tex(20),0xff0000)),c=b.register(mat(tex(100),0x00ff00));assert.equal(a.page,c.page);assert.notEqual(a.layer,c.layer);assert.equal(a.page.texture.image.data[a.layer*1024],20);assert.equal(c.page.texture.image.data[c.layer*1024],100);const bucket={colors:[],layers:[]};appendFaceAttributes(bucket,a,6);assert.deepEqual(bucket.layers,Array(6).fill(a.layer));assert.deepEqual(bucket.colors.slice(0,3),[1,0,0]);b.dispose();assert.equal(b.pages.length,0);});
+test('different resolutions and incompatible materials keep safe rendering paths',()=>{const b=new MaterialBatcher(renderer);assert.notEqual(b.register(mat(tex(1,16))).page,b.register(mat(tex(2,32))).page);for(const opts of [{transparent:true},{opacity:.5},{emissive:0xffffff},{alphaTest:.5}])assert.equal(batchable(new THREE.MeshLambertMaterial({alphaTest:.1,...opts})),false);assert.equal(texturePixels(tex(1,512)),null);b.dispose();});
+test('shader uses repeating array coordinates and separate page uniform',()=>{const b=new MaterialBatcher(renderer),a=b.register(mat(tex(1)));const shader={uniforms:{},vertexShader:'#include <uv_vertex>',fragmentShader:'#include <map_fragment>'};a.page.material.onBeforeCompile(shader);assert.equal(shader.uniforms.blockTextures.value,a.page.texture);assert.match(shader.fragmentShader,/sampler2DArray/);assert.match(shader.fragmentShader,/texture\(blockTextures, vec3\(vBlockUv, vTextureLayer\)\)/);assert.equal(a.page.texture.wrapS,THREE.RepeatWrapping);b.dispose();});

@@ -1,0 +1,11 @@
+// Scene candidates, not actual GPU submissions: frustum culling, render passes,
+// draw ranges and other renderer internals can change the final call count.
+export function analyzeDrawCandidates(root){
+ const paths={},materials=new Map();let candidates=0,meshes=0;
+ function visit(obj){if(!obj.visible)return;if(obj.isMesh){const u=obj.userData||{},path=u.modelArray?(u.triangleEnds?'model-consolidated':'model-instanced'):u.quadInstances?'greedy-compact':u.ownedGeometry?'greedy-indexed':'fallback';const p=paths[path]??={meshes:0,candidates:0};p.meshes++;meshes++;
+ const mats=Array.isArray(obj.material)?obj.material:[obj.material];const groups=Array.isArray(obj.material)?obj.geometry.groups:[{materialIndex:0,count:obj.geometry.index?.count??obj.geometry.attributes?.position?.count??0,start:0}];const range=obj.geometry.drawRange??{start:0,count:Infinity};
+ for(const g of groups){const m=mats[g.materialIndex];if(!m||m.visible===false||Math.min(g.start+g.count,range.start+range.count)<=Math.max(g.start,range.start)||obj.isInstancedMesh&&obj.count===0)continue;const key=String(m.id??m.uuid??'unknown');let entry=materials.get(key);if(!entry){entry={id:key,name:m.name||m.type||'unknown',transparent:!!m.transparent,alphaTest:m.alphaTest??0,opacity:m.opacity??1,depthWrite:m.depthWrite??true,side:m.side??null,texture:m.map?.name||(typeof m.map?.image?.src==='string'&&!m.map.image.src.startsWith('data:')?m.map.image.src.slice(0,256):null),candidates:0,paths:{}};materials.set(key,entry);}entry.candidates++;entry.paths[path]=(entry.paths[path]||0)+1;p.candidates++;candidates++;}}
+ for(const child of obj.children??[])visit(child);}
+ visit(root);const all=[...materials.values()].sort((a,b)=>b.candidates-a.candidates);return {meshes,candidates,paths,materialCount:all.length,topMaterials:all.slice(0,30),otherMaterialCandidates:all.slice(30).reduce((n,m)=>n+m.candidates,0)};
+}
+export function frameCategory({calibrating=false,layerWork=false,importWork=false,calibrationStatus}={}){return calibrating?'calibration':importWork?'import':layerWork?'layer':calibrationStatus==='complete'||calibrationStatus==='unsupported'||calibrationStatus==='budget'||calibrationStatus==='timeout'?'navigation':'uncalibrated';}

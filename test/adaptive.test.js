@@ -1,0 +1,5 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {overviewBudget,interactionScale,adaptScale,compactGroups} from '../src/adaptive.js';
+test('automatic budget keeps configured ceiling independent of source size',()=>{assert.equal(overviewBudget(1000),300000);assert.equal(overviewBudget(3000000),300000);assert.equal(overviewBudget(10000000),300000);assert.equal(overviewBudget(3000000,30000),30000);});
+test('automatic interaction keeps selected sharp resolution',()=>{assert.equal(interactionScale(1,600000,0),1);assert.equal(interactionScale(2,1000,10),2);assert.equal(adaptScale(.5,1,40),1);assert.equal(adaptScale(1,2,10),2);});
+test('identical texture groups combine and absent faces are omitted',()=>{const t={},u={};const r=compactGroups([0,1,2,3,4,5,6,7,8,9,10,11],[0,1,2,3].map(i=>({start:i*3,count:3,materialIndex:i})),[t,u,t,undefined]);assert.deepEqual(r.indices,[0,1,2,6,7,8,3,4,5]);assert.deepEqual(r.groups,[{start:0,count:6,materialIndex:0},{start:6,count:3,materialIndex:1}]);});

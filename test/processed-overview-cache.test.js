@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {webcrypto} from 'node:crypto';
+import {packPreview} from '../src/preview-buffer.js';
+import {overviewFingerprint,overviewStorageKey,validOverviewRecord,readOverview,writeOverview,OVERVIEW_CACHE_VERSION} from '../src/processed-overview-cache.js';
+const options={mode:'all',layer:255,filter:'off',budget:300000};
+const value={step:1,surfaceOnly:false,occupied:1,counts:[['stone',1]],packed:packPreview([{x:-1,y:0,z:3,sx:1,sy:1,sz:1,name:'stone',sourceMask:63}])};
+const record={key:'k',version:OVERVIEW_CACHE_VERSION,value};
+test('overview fingerprint identifies content and options, not filenames',async()=>{const a=await overviewFingerprint(new Uint8Array([1,2]),webcrypto.subtle),b=await overviewFingerprint(new Uint8Array([1,3]),webcrypto.subtle);assert.notEqual(a,b);assert.equal(overviewStorageKey(a,options),overviewStorageKey(a,{...options,layer:0}));assert.notEqual(overviewStorageKey(a,options),overviewStorageKey(a,{...options,filter:'only'}));assert.equal(overviewStorageKey(a,{...options,mode:'below'}),null);});
+test('valid exact overview and surface-only records',()=>{assert.ok(validOverviewRecord(record,'k',1));assert.ok(validOverviewRecord({...record,value:{...value,surfaceOnly:true,occupied:2,counts:[['stone',2]]}},'k',2));assert.ok(!validOverviewRecord(record,'other',1));assert.ok(!validOverviewRecord(record,'k',1,1));});
+test('reject malformed and coarse cached overview',()=>{for(const change of [{step:2},{occupied:2},{counts:[['stone',3]]},{packed:{...value.packed,names:new Uint32Array([3])}},{packed:{...value.packed,masks:new Uint8Array([100,255])}}])assert.equal(validOverviewRecord({...record,value:{...value,...change}},'k',2),false);});
+test('missing storage fails safely',async()=>{assert.equal(await readOverview('k',1),null);assert.equal(await writeOverview('k',value,1),false);});

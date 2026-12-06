@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {webcrypto} from 'node:crypto';
+import * as THREE from 'three';
+import {readyKey,READY_VERSION,readyBytes,validReady,captureReadyMesh,restoreReadyMesh,readReady,writeReady} from '../src/render-ready-cache.js';
+import {packPreview} from '../src/preview-buffer.js';
+import {exactCompactAttribute} from '../src/model-array.js';
+const packed=()=>packPreview([{x:0,y:0,z:0,sx:1,sy:1,sz:1,name:'stone',sourceMask:63}]);
+const input=()=>({cache:true,packed:packed(),cull:true,greedy:true,verifiedModels:true,eligible:['stone'],wide:'large'});
+const layout=[['stone',null,[[0,0,1,1,1]]]];
+function fixture(){const material=new THREE.MeshBasicMaterial(),pages=[{material}];const g=new THREE.BufferGeometry();g.setAttribute('position',exactCompactAttribute('position',new Float32Array([0,0,0,1,0,0,1,1,0,0,1,0]),3));g.setAttribute('normal',new THREE.BufferAttribute(new Int8Array([0,0,127,0,0,127,0,0,127,0,0,127]),3,true));g.setAttribute('uv',exactCompactAttribute('uv',new Float32Array([0,0,1,0,1,1,0,1]),2));g.setAttribute('color',new THREE.BufferAttribute(new Uint8Array(12).fill(255),3,true));g.setAttribute('textureLayer',new THREE.BufferAttribute(new Uint8Array(4),1));g.setIndex(new THREE.BufferAttribute(new Uint16Array([0,1,2,0,2,3]),1));g.computeBoundingSphere();g.computeBoundingBox();const mesh=new THREE.Mesh(g,material);mesh.position.set(10,-20,30);mesh.userData.calibratedIndexed=true;const chunks=[{key:'e:0',meta:{key:'e:0',origin:[0,0,0],count:1,exact:1},packed:packed(),meshes:[captureReadyMesh(mesh,pages)]}];return {mesh,pages,record:{version:READY_VERSION,key:'key',chunks}};}
+test('render-ready key changes with source, policy, texture page, tint and UV layout',async()=>{const k=await readyKey(input(),layout,webcrypto.subtle);assert.equal(k,await readyKey(input(),layout,webcrypto.subtle));for(const change of [a=>a.packed.coords[0]++,a=>a.packed.masks[0]--,a=>a.wide='dense']){const a=input();change(a);assert.notEqual(k,await readyKey(a,layout,webcrypto.subtle));}for(const change of [a=>a[0][2][0][0]++,a=>a[0][2][0][1]++,a=>a[0][2][0][2]=.5,a=>a[0][1]=[[0,1]]]){const a=structuredClone(layout);change(a);assert.notEqual(k,await readyKey(input(),a,webcrypto.subtle));}assert.equal(await readyKey({...input(),cache:false},layout,webcrypto.subtle),null);});
+test('render-ready structured clone restores exact attributes, bounds and material binding',()=>{const {mesh,pages,record}=fixture();const clone=structuredClone(record);assert.ok(validReady(clone,'key',pages.length));const restored=restoreReadyMesh(clone.chunks[0].meshes[0],pages);assert.equal(restored.material,mesh.material);assert.deepEqual(restored.position.toArray(),mesh.position.toArray());for(const [name,a] of Object.entries(mesh.geometry.attributes)){const b=restored.geometry.attributes[name];assert.deepEqual(b.array,a.array);assert.equal(b.normalized,a.normalized);assert.equal(!!b.isFloat16BufferAttribute,!!a.isFloat16BufferAttribute);}assert.deepEqual(restored.geometry.index.array,mesh.geometry.index.array);assert.deepEqual(restored.geometry.boundingBox,mesh.geometry.boundingBox);assert.deepEqual(restored.geometry.boundingSphere,mesh.geometry.boundingSphere);assert.equal(restored.userData.calibratedIndexed,true);});
+test('reject incompatible, oversized and malformed render-ready records',()=>{const {record}=fixture();assert.equal(validReady(record,'other',1),false);assert.equal(validReady(record,'key',0),false);assert.equal(validReady(record,'key',1,readyBytes(record.chunks)-1),false);for(const change of [r=>r.version=0,r=>r.chunks.push(r.chunks[0]),r=>r.chunks[0].meshes[0].index[0]=999,r=>r.chunks[0].meshes[0].attributes.normal.normalized=false,r=>r.chunks[0].meshes[0].attributes.position.array=new Float32Array(12),r=>r.chunks[0].packed.masks[0]=100,r=>r.chunks[0].meta.exact=0]){const r=structuredClone(record);change(r);assert.equal(validReady(r,'key',1),false);}});
+test('unsupported meshes and unavailable storage fall back safely',async()=>{const {mesh,pages,record}=fixture();mesh.userData.calibratedIndexed=false;assert.equal(captureReadyMesh(mesh,pages),null);assert.equal(await readReady('key',1),null);assert.equal(await writeReady('key',record.chunks,1),false);});
+
+test('compact render-ready record preserves instancing, exact arrays, material and bounds',async()=>{
+ const {prepareDirectCompact,nativeFaceLayout,restoreNativeMesh}=await import('../src/native-geometry.js');
+ const {QuadMaterials}=await import('../src/quad-instances.js');
+ const {readyMatchesMode}=await import('../src/render-ready-cache.js');
+ const {greedyFaces,planPreview}=await import('../src/mesh-plan.js');
+ const {pages,record}=fixture(),qm=new QuadMaterials();
+ const items=[{x:0,y:0,z:0,sx:1,sy:1,sz:1,name:'stone',sourceMask:63}];
+ const rects=greedyFaces(planPreview(items,true,false,null,'large',false,new Set())[0].items,new Set(['stone']),true);
+ const descriptors=prepareDirectCompact(rects,[0,0,0],nativeFaceLayout([['stone',null,Array.from({length:6},()=>[0,0,1,1,1])]]));
+ assert.ok(descriptors?.length);const original=restoreNativeMesh(descriptors[0],pages,qm);const data=captureReadyMesh(original,pages);assert.ok(data);record.chunks[0].meshes=[data];
+ const cloned=structuredClone(record);assert.ok(validReady(cloned,'key',1));assert.ok(readyMatchesMode(cloned,'compact'));assert.equal(readyMatchesMode(cloned,'indexed'),false);
+ const m=restoreReadyMesh(cloned.chunks[0].meshes[0],pages,qm);assert.equal(m.material,original.material);assert.equal(m.geometry.instanceCount,original.geometry.instanceCount);assert.deepEqual(m.geometry.boundingBox,original.geometry.boundingBox);assert.deepEqual(m.geometry.boundingSphere,original.geometry.boundingSphere);
+ for(const [name,a] of Object.entries(original.geometry.attributes)){const b=m.geometry.attributes[name];assert.deepEqual(b.array,a.array);assert.equal(b.normalized,a.normalized);assert.equal(!!b.isInstancedBufferAttribute,!!a.isInstancedBufferAttribute);}
+ for(const mutate of [d=>d.instanceCount++,d=>d.attributes.qOrigin.instanced=false,d=>d.attributes.qSize.array[0]=0,d=>d.attributes.color.array[0]=NaN,d=>d.index[0]=3]){const bad=structuredClone(cloned);mutate(bad.chunks[0].meshes[0]);assert.equal(validReady(bad,'key',1),false);}
+});

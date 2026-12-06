@@ -1,0 +1,14 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {webcrypto} from 'node:crypto';
+import {meshCacheKey,MeshCacheCapture,validMeshRecord,meshChunkBytes,readProcessedMesh,writeProcessedMesh} from '../src/processed-mesh-cache.js';
+import {packPreview} from '../src/preview-buffer.js';
+import {faceBuffers} from '../src/face-buffer.js';
+const packed=()=>packPreview([{x:1,y:2,z:-3,sx:1,sy:1,sz:1,name:'stone',sourceMask:63}]);
+const input=()=>({cache:true,packed:packed(),cull:true,greedy:true,verifiedModels:true,eligible:['stone'],wide:'large'});
+const chunk=()=>({key:'e:0',packed:packed(),faces:faceBuffers([{name:'stone',face:0,depth:1.5,u:1.5,v:-3.5,w:1,h:1}],[1,2,-3])});
+const manifest=[{key:'e:0',origin:[1,2,-3],exact:1,count:1}];
+test('processed mesh key covers coordinates, masks, palette and geometry policy',async()=>{const key=await meshCacheKey(input(),webcrypto.subtle);assert.equal(key,await meshCacheKey(input(),webcrypto.subtle));for(const change of [a=>a.packed.coords[0]++,a=>a.packed.masks[0]--,a=>a.packed.palette[0]='dirt',a=>a.wide='dense',a=>a.aliases=[['stone',['dirt']]],a=>a.verifiedOpaque=['stone'],a=>a.modelOcclusion=true]){const a=input();change(a);assert.notEqual(key,await meshCacheKey(a,webcrypto.subtle));}assert.equal(await meshCacheKey({...input(),cache:false},webcrypto.subtle),null);assert.equal(await meshCacheKey({...input(),detail:{}},webcrypto.subtle),null);});
+test('cache capture survives transfer of original worker buffers',()=>{const c=chunk(),capture=new MeshCacheCapture();capture.add([c]);const r=capture.record('key',manifest);assert.ok(r);structuredClone(c,{transfer:[c.packed.coords.buffer,c.packed.names.buffer,c.packed.masks.buffer,...c.faces.groups.flatMap(g=>[g.positions.buffer,g.normals.buffer,g.uvs.buffer])]});assert.equal(c.packed.coords.byteLength,0);assert.ok(validMeshRecord(r,'key'));assert.deepEqual(r.chunks[0],chunk());});
+test('reject incomplete, oversized, obsolete and malformed mesh records',()=>{const c=chunk(),capture=new MeshCacheCapture(meshChunkBytes(c)-1);capture.add([c]);assert.equal(capture.enabled,false);assert.equal(capture.record('key',manifest),null);const good=new MeshCacheCapture();good.add([c]);const r=good.record('key',manifest);assert.ok(r);assert.equal(validMeshRecord({...r,version:0},'key'),false);assert.equal(validMeshRecord(r,'other'),false);assert.equal(validMeshRecord({...r,chunks:[]},'key'),false);assert.equal(validMeshRecord(r,'key',1),false);r.chunks[0].faces.groups[0].normals=new Float32Array(1);assert.equal(validMeshRecord(r,'key'),false);});
+test('unavailable IndexedDB is a safe cache miss',async()=>{assert.equal(await readProcessedMesh('key'),null);const capture=new MeshCacheCapture();capture.add([chunk()]);assert.equal(await writeProcessedMesh(capture.record('key',manifest)),false);});

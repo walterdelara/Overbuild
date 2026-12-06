@@ -1,0 +1,11 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';import {occupancy,faceMask,opaqueCube,spatialChunks,faceIndices} from '../src/meshing.js';
+const b=(x,y,z,name='minecraft:stone')=>({x,y,z,name});
+test('adjacent opaque cubes lose shared face only',()=>{const a=b(0,0,0),c=b(1,0,0),o=occupancy([a,c]);assert.equal(faceMask(a,o),62);assert.equal(faceMask(c,o),61);});
+test('fully enclosed cube has no visible faces',()=>{const a=b(0,0,0),o=occupancy([a,b(1,0,0),b(-1,0,0),b(0,1,0),b(0,-1,0),b(0,0,1),b(0,0,-1)]);assert.equal(faceMask(a,o),0);});
+test('glass, leaves, stairs and unknown models cannot occlude opaque blocks',()=>{for(const n of ['glass','oak_leaves','oak_stairs','mod:stone','unknown','water']){const a=b(0,0,0),c=b(1,0,0,n);assert.equal(opaqueCube(c),false);assert.equal(faceMask(a,occupancy([a,c])),63);}});
+test('coarse blocks never hide exact faces',()=>{const a=b(0,0,0),c={...b(1,0,0),sx:2,sy:2,sz:2};assert.equal(faceMask(a,occupancy([a,c])),63);});
+test('face culling works across negative chunk boundaries',()=>{const a=b(-1,0,0),c=b(0,0,0);assert.equal(spatialChunks([a,c]).size,2);assert.deepEqual(faceIndices(faceMask(a,occupancy([a,c]))),[1,2,3,4,5]);});
+test('solid 8 cube exposes 384 faces',()=>{const a=[];for(let x=0;x<8;x++)for(let y=0;y<8;y++)for(let z=0;z<8;z++)a.push(b(x,y,z));const o=occupancy(a);assert.equal(a.reduce((n,q)=>n+faceIndices(faceMask(q,o)).length,0),384);});
+import {detailBox,indexLarge,overview} from '../src/large.js';
+test('adjustable detail width remains aligned to coarse cells',()=>{const index={min:[-17,-5,-33]};const box=detailBox(index,[0,0,0],8,'all',0,48);assert.deepEqual(box.lo,[-17,-5,-33]);assert.deepEqual(box.hi,[30,42,14]);const slice=detailBox(index,[0,0,0],8,'single',9,64);assert.equal(slice.lo[1],9);assert.equal(slice.hi[1],9);});
+test('raising preview budget retains exact material and coordinate data',()=>{const i=indexLarge({Width:4,Height:1,Length:4,Palette:{'minecraft:stone':0,'minecraft:glass':1},BlockData:Uint8Array.from({length:16},(_,n)=>n%2)});assert.ok(overview(i,{budget:4}).step>1);const exact=overview(i,{budget:16});assert.equal(exact.step,1);assert.equal(exact.blocks.length,16);assert.equal(exact.blocks.filter(b=>b.name==='minecraft:glass').length,8);});

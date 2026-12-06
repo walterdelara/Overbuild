@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {prepareDirectIndexed,prepareNativeMeshes,nativeFaceLayout} from '../src/native-geometry.js';
+import {faceBuffers} from '../src/face-buffer.js';
+import {packPreview} from '../src/preview-buffer.js';
+const transforms=[[1,0,0,1,0,0],[0,1,-1,0,0,1],[-1,0,0,1,1,0],[0,-1,1,0,1,0],null,[.3,0,0,1,.1,0]];
+const layout=[['stone',transforms,Array.from({length:6},(_,f)=>[f%2,f,1,.1234567,.5])],['dirt',null,Array.from({length:6},(_,f)=>[f%2,260+f,1,1,1])]];
+const rects=Array.from({length:300},(_,i)=>({name:i%3?'stone':'dirt',face:i%6,depth:(i%11)-5.5,u:(i%17)-8.5,v:(i%19)-9.5,w:i%7+1,h:i%5+1}));
+const compare=(r,o,l)=>assert.deepEqual(prepareDirectIndexed(r,o,l),prepareNativeMeshes(faceBuffers(r,o),l,'indexed'));
+test('direct indexed exact attributes, winding, page order and bounds for mixed materials and transforms',()=>{const l=nativeFaceLayout(layout);for(const o of [[0,0,0],[3,-8,11],[-100,200,-300],[40000,0,0]])compare(rects,o,l);compare([], [0,0,0],l);});
+test('direct indexed retains exact normalized color, large layer and 32-bit index compatibility',()=>{const l=nativeFaceLayout([['stone',null,Array.from({length:6},()=>[0,70000,1,0,128/255])]]);compare(Array.from({length:16385},(_,i)=>({...rects[i%300],name:'stone'})),[0,0,0],l);assert.equal(prepareDirectIndexed([{...rects[0],name:'missing'}],[0,0,0],l),null);});
+test('worker direct indexed path skips expanded faces and preserves packed selection',async()=>{let response;globalThis.self={postMessage:(data,transfer=[])=>{response=structuredClone(data,{transfer});}};try{await import('../src/mesh-worker.js');const packed=packPreview([{x:0,y:0,z:0,sx:1,sy:1,sz:1,name:'stone',sourceMask:63}]);await self.onmessage({data:{type:'plan',packed,cull:true,greedy:true,verifiedModels:true,eligible:['stone'],nativeLayout:layout,nativeMode:'indexed',wide:'large'}});await self.onmessage({data:{type:'chunks',keys:response.chunks.map(c=>c.key)}});assert.equal(response.cacheStats.directIndexedChunks,1);assert.equal(response.cacheStats.legacyFaceBuffersSkipped,1);assert.equal(response.cacheStats.nativeGeometryFallbacks,0);assert.equal(response.chunks[0].faces,null);assert.ok(response.chunks[0].nativeMeshes.every(m=>!m.compact));assert.deepEqual(response.chunks[0].packed.coords,packed.coords);}finally{delete globalThis.self;}});

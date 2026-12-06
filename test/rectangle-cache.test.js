@@ -1,0 +1,15 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {packMeshRectangles,unpackMeshRectangles,validMeshRectangles,MeshCacheCapture,meshChunkBytes,validMeshRecord} from '../src/processed-mesh-cache.js';
+import {faceBuffers} from '../src/face-buffer.js';
+import {prepareDirectCompact,prepareNativeMeshes,nativeFaceLayout} from '../src/native-geometry.js';
+import {packPreview} from '../src/preview-buffer.js';
+const origin=[-20,30,100];
+const rects=Array.from({length:600},(_,i)=>({name:i%2?'stone':'dirt',face:i%6,depth:i%17-9.5,u:i%23-11.5,v:i%19-9.5,w:i%5+1,h:i%7+1}));
+const layout=nativeFaceLayout(['stone','dirt'].map((name,i)=>[name,null,Array.from({length:6},(_,f)=>[i,f,1,.5,.25])]));
+const packed=packPreview([{x:-20,y:30,z:100,sx:1,sy:1,sz:1,name:'stone',sourceMask:63}]);
+const manifest=[{key:'e:0',origin,count:1,exact:1}];
+const chunk=()=>({key:'e:0',packed,faces:null,rectangles:packMeshRectangles(rects,origin)});
+test('lossless rectangle records restore both compact and indexed geometry',()=>{const r=packMeshRectangles(rects,origin);assert.ok(validMeshRectangles(r));const restored=unpackMeshRectangles(structuredClone(r));assert.deepEqual(restored,rects);assert.deepEqual(faceBuffers(restored,r.origin),faceBuffers(rects,origin));assert.deepEqual(prepareDirectCompact(restored,r.origin,layout),prepareNativeMeshes(faceBuffers(rects,origin),layout,'compact'));assert.deepEqual(prepareNativeMeshes(faceBuffers(restored,r.origin),layout,'indexed'),prepareNativeMeshes(faceBuffers(rects,origin),layout,'indexed'));});
+test('rectangle capture uses less storage and survives transfer of preview data',()=>{const c=chunk(),legacy={key:c.key,packed:c.packed,faces:faceBuffers(rects,origin)};assert.ok(meshChunkBytes(c)<meshChunkBytes(legacy)*.5);const capture=new MeshCacheCapture();capture.add([c]);const record=capture.record('key',manifest);assert.ok(record);structuredClone(c.rectangles,{transfer:[c.rectangles.values.buffer]});assert.deepEqual(unpackMeshRectangles(record.chunks[0].rectangles),rects);assert.ok(validMeshRecord({...record,version:1,chunks:[legacy]},'key'));assert.equal(validMeshRecord({...record,version:1},'key'),false);});
+test('malformed rectangle records are rejected rather than rendered',()=>{for(const mutate of [r=>r.values[0]=999,r=>r.values[1]=6,r=>r.values[2]=NaN,r=>r.values[5]=0,r=>r.origin=[0,0],r=>r.values=new Float64Array(3)]){const c=chunk();mutate(c.rectangles);assert.equal(validMeshRectangles(c.rectangles),false);assert.equal(validMeshRecord({key:'key',version:2,manifest,chunks:[c]},'key'),false);}});
